@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Organizador Documentos</title>
+<link rel="icon" type="image/png" href="https://upload.wikimedia.org/wikipedia/commons/8/87/PDF_file_icon.svg">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.9.179/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  canvas { cursor: pointer; border: 2px solid #ccc; transition: border 0.2s; }
+  iframe { border: 1px solid #ccc; border-radius: 4px; }
+  #join-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); 
+                align-items: center; justify-content: center; z-index: 50; }
+</style>
+</head>
+<body class="bg-gray-100 flex flex-col min-h-screen">
+
+<header class="flex items-center p-4 bg-white shadow mb-4">
+  <img src="https://upload.wikimedia.org/wikipedia/commons/8/87/PDF_file_icon.svg" alt="PDF Icon" class="w-10 h-10 mr-3">
+  <h1 class="text-2xl font-bold">Organizador Documentos</h1>
+</header>
+
+<main class="flex-1 p-6">
+  <input type="file" id="pdf-file" accept="application/pdf" class="mb-4 p-2 border rounded w-full max-w-md">
+  <div class="mb-2">
+    <button id="clear-selection" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">Limpar Seleção</button>
+    <button id="download" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 ml-2">Visualizar & Salvar PDFs</button>
+  </div>
+  <div id="pages" class="grid grid-cols-4 gap-4 mb-4"></div>
+</main>
+
+<!-- Modal de visualização antes de salvar -->
+<div id="modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center overflow-auto z-40">
+  <div class="bg-white p-6 rounded shadow-lg w-4/5 max-h-[90vh] overflow-auto flex flex-col items-center">
+    <h2 class="text-xl font-bold mb-4">Visualização dos Documentos</h2>
+    <div id="preview" class="flex flex-col items-center gap-8 w-full"></div>
+    <div class="mt-4">
+      <button id="save-file" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">Guardar PDFs</button>
+      <button id="close-modal" class="ml-2 bg-gray-300 px-4 py-2 rounded hover:bg-gray-400">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<div id="join-modal" class="flex">
+  <div class="bg-white p-6 rounded shadow-lg text-center w-80">
+    <p class="mb-4">Deseja juntar esta página com o último documento selecionado?</p>
+    <button id="join-yes" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 mr-2">Sim</button>
+    <button id="join-no" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">Não</button>
+  </div>
+</div>
+
+<footer class="bg-white text-center p-4 mt-auto shadow">
+  andrepe © 2025
+</footer>
+
+<script>
+const pagesContainer = document.getElementById('pages');
+const modal = document.getElementById('modal');
+const preview = document.getElementById('preview');
+const joinModal = document.getElementById('join-modal');
+let pdfDoc = null;
+let selectedGroups = [];
+let currentGroup = [];
+let tempPageToDecide = null;
+let groupColors = ['#f87171','#fbbf24','#34d399','#60a5fa','#a78bfa','#f472b6','#facc15'];
+
+function getGroupColor(index) { return groupColors[index % groupColors.length]; }
+
+document.getElementById('clear-selection').addEventListener('click', () => {
+  selectedGroups = [];
+  currentGroup = [];
+  document.querySelectorAll('#pages canvas').forEach(c => c.style.border = '2px solid #ccc');
+});
+
+document.getElementById('pdf-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const arrayBuffer = await file.arrayBuffer();
+  pdfDoc = await pdfjsLib.getDocument(arrayBuffer).promise;
+
+  pagesContainer.innerHTML = '';
+  selectedGroups = [];
+  currentGroup = [];
+
+  for (let i = 1; i <= pdfDoc.numPages; i++) {
+    const page = await pdfDoc.getPage(i);
+    const viewport = page.getViewport({ scale: 0.3 });
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const context = canvas.getContext('2d');
+    await page.render({ canvasContext: context, viewport: viewport }).promise;
+
+    const container = document.createElement('div');
+    container.className = 'flex flex-col items-center';
+    container.appendChild(canvas);
+    const label = document.createElement('div');
+    label.textContent = 'Página ' + i;
+    container.appendChild(label);
+    pagesContainer.appendChild(container);
+
+    canvas.dataset.page = i;
+    canvas.addEventListener('mousedown', (event) => {
+      const pageNum = parseInt(canvas.dataset.page);
+      if (event.ctrlKey) {
+        if (!currentGroup.includes(pageNum)) {
+          currentGroup.push(pageNum);
+          canvas.style.border = `3px solid ${getGroupColor(selectedGroups.length)}`;
+        }
+      } else {
+        if (selectedGroups.length > 0) {
+          tempPageToDecide = {canvas,pageNum};
+          joinModal.style.display = 'flex';
+        } else {
+          selectedGroups.push([pageNum]);
+          canvas.style.border = `3px solid ${getGroupColor(selectedGroups.length-1)}`;
+        }
+      }
+    });
+  }
+});
+
+document.addEventListener('keyup', (event) => {
+  if (event.key === "Control" && currentGroup.length > 0) {
+    if (selectedGroups.length > 0) {
+      const join = confirm('Deseja juntar estas páginas com o último documento selecionado?');
+      if (join) selectedGroups[selectedGroups.length-1].push(...currentGroup);
+      else selectedGroups.push([...currentGroup]);
+    } else selectedGroups.push([...currentGroup]);
+    currentGroup = [];
+  }
+});
+
+document.getElementById('join-yes').addEventListener('click', () => {
+  selectedGroups[selectedGroups.length-1].push(tempPageToDecide.pageNum);
+  tempPageToDecide.canvas.style.border = `3px solid ${getGroupColor(selectedGroups.length-1)}`;
+  tempPageToDecide = null;
+  joinModal.style.display = 'none';
+});
+document.getElementById('join-no').addEventListener('click', () => {
+  selectedGroups.push([tempPageToDecide.pageNum]);
+  tempPageToDecide.canvas.style.border = `3px solid ${getGroupColor(selectedGroups.length-1)}`;
+  tempPageToDecide = null;
+  joinModal.style.display = 'none';
+});
+
+document.getElementById('download').addEventListener('click', async () => {
+  if (!pdfDoc || selectedGroups.length === 0) return alert('Selecione pelo menos uma página!');
+  preview.innerHTML = '';
+
+  const originalBytes = await pdfDoc.getData();
+  const pdfLibDoc = await PDFLib.PDFDocument.load(originalBytes);
+
+  for (let i=0;i<selectedGroups.length;i++){
+    const group = selectedGroups[i];
+    const newPdf = await PDFLib.PDFDocument.create();
+    const pagesToCopy = group.map(p => p-1);
+    const copiedPages = await newPdf.copyPages(pdfLibDoc, pagesToCopy);
+    copiedPages.forEach(p => newPdf.addPage(p));
+
+    const pdfBytes = await newPdf.save();
+    const blob = new Blob([pdfBytes], { type:'application/pdf' });
+    const url = URL.createObjectURL(blob);
+
+    const div = document.createElement('div');
+    div.className = 'flex flex-col items-center w-full';
+    div.style.border = `3px solid ${getGroupColor(i)}`;
+    div.style.padding = '8px';
+    div.style.borderRadius = '6px';
+
+    const iframe = document.createElement('iframe');
+    iframe.src = url;
+    iframe.width = 700;
+    iframe.height = 900;
+    div.appendChild(iframe);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = `documento_${i+1}`;
+    input.className = 'border p-2 mt-2 w-64 text-center';
+    div.appendChild(input);
+
+    preview.appendChild(div);
+  }
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+});
+
+document.getElementById('save-file').addEventListener('click', async () => {
+  const originalBytes = await pdfDoc.getData();
+  const pdfLibDoc = await PDFLib.PDFDocument.load(originalBytes);
+  const docs = preview.children;
+
+  for (let i=0;i<docs.length;i++){
+    const input = docs[i].querySelector('input');
+    const name = input.value || `documento_${i+1}`;
+    const group = selectedGroups[i];
+    const newPdf = await PDFLib.PDFDocument.create();
+    const pagesToCopy = group.map(p => p-1);
+    const copiedPages = await newPdf.copyPages(pdfLibDoc,pagesToCopy);
+    copiedPages.forEach(p => newPdf.addPage(p));
+
+    const pdfBytes = await newPdf.save();
+    const blob = new Blob([pdfBytes], {type:'application/pdf'});
+
+    if ('showSaveFilePicker' in window) {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: name+'.pdf',
+        types:[{description:'PDF',accept:{'application/pdf':['.pdf']}}]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+    } else {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name+'.pdf';
+      link.click();
+    }
+  }
+
+  modal.classList.add('hidden');
+});
+
+document.getElementById('close-modal').addEventListener('click',()=>{modal.classList.add('hidden')});
+</script>
+
+</body>
+</html>
